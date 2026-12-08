@@ -65,6 +65,7 @@ private:
   pick(std::vector<size_t> Work,
        llvm::ArrayRef<std::string> Undefined = {}) const;
 
+  z80core::Cpu C = z80core::Cpu::Z80;
   std::vector<std::unique_ptr<Object>> Objects;
   std::map<std::string, size_t, std::less<>> Defs; // the first file wins
 };

@@ -28,8 +28,9 @@ public:
   /// The name of the function that stands for the value of Symbol.
   static std::string symbolFunction(llvm::StringRef Symbol);
 
+  /// A lifter for the code of Img, decoded for Img.C.
   static llvm::Expected<std::unique_ptr<Lifter>>
-  create(z80core::Cpu C, const z80core::Image &Img, llvm::LLVMContext &Ctx);
+  create(const z80core::Image &Img, llvm::LLVMContext &Ctx);
 
   /// Lifts the function at Entry and every function it reaches.
   llvm::Expected<llvm::Function *> lift(uint16_t Entry);
@@ -53,15 +54,13 @@ public:
   std::unique_ptr<llvm::Module> takeModule() { return std::move(M); }
 
 private:
-  Lifter(z80core::Cpu C, const z80core::Image &Img,
-         std::unique_ptr<llvm::Module> M)
-      : C(C), Img(Img), M(std::move(M)) {}
+  Lifter(const z80core::Image &Img, std::unique_ptr<llvm::Module> M)
+      : Img(Img), M(std::move(M)) {}
 
   llvm::Error buildBody(const CFG &F, llvm::Function *Fn);
   llvm::Value *argValue(llvm::IRBuilderBase &B, const z80core::Inst &I,
                         unsigned K);
 
-  z80core::Cpu C;
   const z80core::Image &Img;
   std::unique_ptr<llvm::Module> M;
   llvm::Function *GetPC = nullptr, *SetPC = nullptr, *GetSP = nullptr,

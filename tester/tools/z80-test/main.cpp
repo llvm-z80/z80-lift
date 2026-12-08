@@ -278,7 +278,7 @@ static int runCheck() {
   std::vector<TestPlan> Plans;
   for (size_t I = 0; I < Contracts.size(); ++I) {
     const Contract &K = Contracts[I];
-    TestPlan P = check(planTest(C, *Img, K, Signatures.at(Sigs[I])));
+    TestPlan P = check(planTest(*Img, K, Signatures.at(Sigs[I])));
     if (!K.Requires.empty())
       P.Requires = {&K.Requires.front(), K.Requires.front().where(),
                     check(J->adapter(requiresFunction(I)))};
@@ -306,7 +306,7 @@ static int runCheck() {
 
   if (EngineFlag == Engine::Jit) {
     auto Ctx = std::make_unique<LLVMContext>();
-    auto L = check(z80lift::Lifter::create(C, *Img, *Ctx));
+    auto L = check(z80lift::Lifter::create(*Img, *Ctx));
     for (const TestPlan &P : Plans)
       check(L->lift(P.Entry));
     L->optimize();

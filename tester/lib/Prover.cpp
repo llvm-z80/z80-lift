@@ -656,7 +656,7 @@ static Error simplify(Module &M, Function *Src, Function *Tgt) {
   FunctionAnalysisManager FAM;
   CGSCCAnalysisManager CGAM;
   ModuleAnalysisManager MAM;
-  PassBuilder PB;
+  PassBuilder PB(M.getContext());
   PB.registerModuleAnalyses(MAM);
   PB.registerCGSCCAnalyses(CGAM);
   PB.registerFunctionAnalyses(FAM);
@@ -881,7 +881,7 @@ Expected<ProofResult> z80tester::prove(const TestPlan &P, const Contract &K,
                              P.Where.c_str());
 
   LLVMContext Ctx;
-  auto L = z80lift::Lifter::create(P.C, Img, Ctx);
+  auto L = z80lift::Lifter::create(Img, Ctx);
   if (!L)
     return L.takeError();
   if (Error E = (*L)->lift(P.Entry).takeError())
@@ -931,7 +931,7 @@ Expected<ProofResult> z80tester::proveRule(const RuleInstance &I,
                                            const ProofOptions &O) {
   const Rule &R = *I.R;
   LLVMContext Ctx;
-  auto L = z80lift::Lifter::create(I.C, Img, Ctx);
+  auto L = z80lift::Lifter::create(Img, Ctx);
   if (!L)
     return L.takeError();
   // Each side is at its own address, so a return to the address after a

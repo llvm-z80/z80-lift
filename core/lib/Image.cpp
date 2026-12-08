@@ -14,10 +14,13 @@ Expected<Image> Image::load(StringRef Path) {
   if (!Bin)
     return Bin.takeError();
   auto *Obj = dyn_cast<object::ELFObjectFileBase>(Bin->getBinary());
-  if (!Obj)
-    return createStringError("%s: not an ELF file", Path.str().c_str());
+  Triple::ArchType Arch = Obj ? Obj->getArch() : Triple::UnknownArch;
+  if (Arch != Triple::z80 && Arch != Triple::sm83)
+    return createStringError("%s: not a Z80 or SM83 ELF file",
+                             Path.str().c_str());
 
   Image Img;
+  Img.C = Arch == Triple::sm83 ? Cpu::SM83 : Cpu::Z80;
   std::set<uint64_t> ExecSections;
   for (const object::SectionRef &Sec : Obj->sections()) {
     object::ELFSectionRef ESec(Sec);
@@ -59,6 +62,8 @@ Expected<Image> Image::load(StringRef Path) {
 }
 
 void Image::addSymbol(StringRef Name, uint16_t Addr, bool Global) {
+  if (Name == "$x" || Name == "$d")
+    return;
   Addrs.emplace(Name.str(), Addr);
   if (Global) {
     Entries.insert(Addr);

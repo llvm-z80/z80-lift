@@ -15,13 +15,13 @@ using namespace llvm;
 using namespace z80core;
 using namespace z80lift;
 
-Expected<std::unique_ptr<Lifter>> Lifter::create(Cpu C, const Image &Img,
+Expected<std::unique_ptr<Lifter>> Lifter::create(const Image &Img,
                                                  LLVMContext &Ctx) {
   auto Sem =
       parseBitcodeFile(MemoryBufferRef(semanticsBitcode(), "semantics"), Ctx);
   if (!Sem)
     return Sem.takeError();
-  std::unique_ptr<Lifter> L(new Lifter(C, Img, std::move(*Sem)));
+  std::unique_ptr<Lifter> L(new Lifter(Img, std::move(*Sem)));
   Module &M = *L->M;
   M.setModuleIdentifier("lifted");
 
@@ -52,8 +52,8 @@ Expected<std::unique_ptr<Lifter>> Lifter::create(Cpu C, const Image &Img,
       return F.takeError();
     *Dst = *F;
   }
-  for (unsigned Op = 0; Op < numOps(C); ++Op) {
-    auto F = Get(semanticsFunction(C, Op));
+  for (unsigned Op = 0; Op < numOps(Img.C); ++Op) {
+    auto F = Get(semanticsFunction(Img.C, Op));
     if (!F)
       return F.takeError();
     L->Sem.push_back(*F);
@@ -103,7 +103,7 @@ Value *Lifter::argValue(IRBuilderBase &B, const Inst &I, unsigned K) {
 Expected<llvm::Function *> Lifter::lift(uint16_t Entry) {
   if (auto It = Lifted.find(Entry); It != Lifted.end())
     return It->second;
-  Expected<CFG> F = recoverCFG(C, Img, Entry, JumpsOutsideLeave);
+  Expected<CFG> F = recoverCFG(Img, Entry, JumpsOutsideLeave);
   if (!F)
     return F.takeError();
 
@@ -129,7 +129,7 @@ Expected<llvm::Function *> Lifter::lift(uint16_t Entry) {
 
 Error Lifter::buildBody(const CFG &F, llvm::Function *Fn) {
   LLVMContext &Ctx = M->getContext();
-  IRBuilder<> B(Ctx);
+  IRBuilder<> B(*M);
   Value *S = Fn->getArg(0), *Mem = Fn->getArg(1);
 
   auto *EntryBB = BasicBlock::Create(Ctx, "entry", Fn);
@@ -244,7 +244,7 @@ Error Lifter::buildBody(const CFG &F, llvm::Function *Fn) {
 
 void Lifter::prune() {
   ModuleAnalysisManager MAM;
-  PassBuilder PB;
+  PassBuilder PB(M->getContext());
   PB.registerModuleAnalyses(MAM);
   ModulePassManager MPM;
   MPM.addPass(GlobalDCEPass());
@@ -256,7 +256,7 @@ void Lifter::optimize() {
   FunctionAnalysisManager FAM;
   CGSCCAnalysisManager CGAM;
   ModuleAnalysisManager MAM;
-  PassBuilder PB;
+  PassBuilder PB(M->getContext());
   PB.registerModuleAnalyses(MAM);
   PB.registerCGSCCAnalyses(CGAM);
   PB.registerFunctionAnalyses(FAM);

@@ -3,6 +3,8 @@
 #ifndef Z80CORE_IMAGE_H
 #define Z80CORE_IMAGE_H
 
+#include "z80core/Decoder.h"
+
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Error.h"
 
@@ -16,6 +18,9 @@
 namespace z80core {
 
 struct Image {
+  /// The CPU the code is for, from the ELF header.
+  Cpu C = Cpu::Z80;
+
   /// The 64 KiB address space with every allocated section loaded.
   std::vector<uint8_t> Mem = std::vector<uint8_t>(0x10000);
 
@@ -48,7 +53,8 @@ struct Image {
 
   static llvm::Expected<Image> load(llvm::StringRef Path);
 
-  /// Records a symbol in an executable section.
+  /// Records a symbol in an executable section, other than a $x or $d
+  /// mapping symbol.
   void addSymbol(llvm::StringRef Name, uint16_t Addr, bool Global);
 
   /// Looks a symbol up by its assembler name or its C name.

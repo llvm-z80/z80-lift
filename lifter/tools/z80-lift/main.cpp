@@ -17,15 +17,10 @@ namespace {
 cl::OptionCategory Category("z80-lift options");
 
 cl::opt<std::string> ImagePath(cl::Positional, cl::Required,
-                               cl::desc("<image>"), cl::cat(Category));
+                               cl::desc("<linked ELF>"), cl::cat(Category));
 
 cl::list<std::string> Symbols(cl::Positional, cl::OneOrMore,
                               cl::desc("<function>..."), cl::cat(Category));
-
-cl::opt<Cpu> CpuFlag("cpu", cl::desc("CPU of the program"),
-                     cl::values(clEnumValN(Cpu::Z80, "z80", "Z80 (default)"),
-                                clEnumValN(Cpu::SM83, "sm83", "SM83")),
-                     cl::init(Cpu::Z80), cl::cat(Category));
 
 cl::opt<bool> Raw("raw", cl::desc("Print the IR before optimization"),
                   cl::cat(Category));
@@ -61,10 +56,10 @@ int main(int argc, char **argv) {
   cl::HideUnrelatedOptions(Category);
   cl::ParseCommandLineOptions(argc, argv, "Z80/SM83 machine code lifter\n");
 
-  Cpu C = CpuFlag;
+  // Image::load reads the CPU from e_flags.
   Image Img = check(Image::load(ImagePath));
   LLVMContext Ctx;
-  std::unique_ptr<Lifter> L = check(Lifter::create(C, Img, Ctx));
+  std::unique_ptr<Lifter> L = check(Lifter::create(Img, Ctx));
   for (const std::string &Name : Symbols)
     check(L->lift(lookup(Img, Name)));
   if (Raw)

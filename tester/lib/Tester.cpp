@@ -778,11 +778,10 @@ static Expected<CallLayout> placeCall(const Contract &K, ArrayRef<Ty> Params,
   return L;
 }
 
-Expected<TestPlan> z80tester::planTest(Cpu C, const Image &Img,
-                                       const Contract &K,
+Expected<TestPlan> z80tester::planTest(const Image &Img, const Contract &K,
                                        const Signature &Sig) {
   TestPlan P;
-  P.C = C;
+  P.C = Img.C;
   P.Name = K.Name;
   P.Where = K.where();
   std::optional<uint16_t> Entry = Img.lookup(K.Name);
@@ -818,8 +817,9 @@ Expected<TestPlan> z80tester::planTest(Cpu C, const Image &Img,
   for (const Domain &D : K.Domains)
     P.Domains.push_back({D.Param, D.String, D.where()});
 
-  auto Layout = K.Placed ? placeCall(K, P.Params, P.Ret)
-                         : layoutCall(C, CallConv::SDCCCall1, P.Params, P.Ret);
+  auto Layout = K.Placed
+                    ? placeCall(K, P.Params, P.Ret)
+                    : layoutCall(Img.C, CallConv::SDCCCall1, P.Params, P.Ret);
   if (!Layout)
     return Layout.takeError();
   P.Layout = *Layout;

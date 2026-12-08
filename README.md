@@ -30,11 +30,10 @@ use an LLVM that is already built, with its clang, add
 
 ## Usage
 
-Every tool assumes a Z80; pass `--cpu=sm83` for SM83 programs.
-
 ### z80-lift
 
-It works on a linked ELF; functions are named as in C.
+It works on an ELF executable linked by llvm-z80's lld; functions are named
+as in C. The CPU, Z80 or SM83, is read from the ELF header's `e_flags`.
 
 ```sh
 # Print the lifted IR, optimized or as lifted

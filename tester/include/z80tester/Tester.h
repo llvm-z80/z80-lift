@@ -121,8 +121,8 @@ struct TestResult {
 
 /// Works out the parameters and calling layout from the contract's signature.
 /// The caller then fills in the compiled functions and calls finishPlan.
-llvm::Expected<TestPlan> planTest(z80core::Cpu C, const z80core::Image &Img,
-                                  const Contract &K, const Signature &Sig);
+llvm::Expected<TestPlan> planTest(const z80core::Image &Img, const Contract &K,
+                                  const Signature &Sig);
 
 /// Evaluates the domains and examples, which need the compiled contract.
 llvm::Error finishPlan(TestPlan &P);

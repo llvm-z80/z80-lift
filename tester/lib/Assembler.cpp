@@ -87,95 +87,40 @@ assembleFile(const Target &T, const Triple &TT, StringRef Path) {
                                         Path);
 }
 
-static void write16(uint8_t *Loc, uint64_t V) {
-  Loc[0] = V;
-  Loc[1] = V >> 8;
-}
+namespace {
 
-/// The values a relocation that is not PC-relative takes, as lld's Z80 port
-/// checks them; none for one that takes any.
-static std::optional<std::pair<int64_t, int64_t>> valueRange(uint32_t Type) {
-  auto Bits = [](unsigned N) {
-    return std::pair(-(int64_t(1) << (N - 1)), (int64_t(1) << N) - 1);
-  };
+/// What lld's Z80 port does for a relocation type: the bytes it writes, as
+/// their offset and the bit of the value each starts at, and the values it
+/// takes, if it checks them.
+struct RelocType {
+  SmallVector<std::pair<unsigned, unsigned>, 4> Bytes;
+  std::optional<std::pair<int64_t, int64_t>> Range;
+  bool PCRel = false;
+};
+
+} // namespace
+
+/// The relocation, or nothing for a type lld rejects. An SM83 LDH operand
+/// is an R_Z80_8 with the whole address, which must be in the high page.
+static std::optional<RelocType> relocOf(uint32_t Type, bool LDH) {
+  using R = std::pair<int64_t, int64_t>;
   switch (Type) {
-  case ELF::R_Z80_IMM8:
-  case ELF::R_Z80_ADDR8: return Bits(8);
-  case ELF::R_Z80_ADDR16:
-  case ELF::R_Z80_IMM16:
-  case ELF::R_Z80_ADDR24_SEGMENT:
-  case ELF::R_Z80_ADDR_ASCIZ: return Bits(16);
-  case ELF::R_Z80_ADDR24: return Bits(24);
-  case ELF::R_Z80_ADDR13: return std::pair(0, 0x1FFF);
-  case ELF::R_Z80_DISP8: return std::pair(-0x80, 0x7F);
-  case ELF::R_SM83_LDH8: return std::pair(0xFF00, 0xFFFF);
-  default: return std::nullopt;
-  }
-}
-
-/// Applies a relocation as lld's Z80 port does. V is S + A, less P for the
-/// PC-relative ones.
-static bool relocate(uint8_t *Loc, uint32_t Type, int64_t V) {
-  auto Fits = [&] {
-    auto R = valueRange(Type);
-    return !R || (R->first <= V && V <= R->second);
-  };
-  switch (Type) {
-  case ELF::R_Z80_NONE: return true;
-  case ELF::R_Z80_IMM8:
-  case ELF::R_Z80_ADDR8:
-  case ELF::R_Z80_DISP8: *Loc = V; return Fits();
-  case ELF::R_Z80_ADDR16:
-  case ELF::R_Z80_IMM16:
-  case ELF::R_Z80_ADDR24_SEGMENT:
-  case ELF::R_Z80_ADDR_ASCIZ:
-  case ELF::R_Z80_ADDR13: write16(Loc, V); return Fits();
-  case ELF::R_Z80_ADDR16_LO:
-  case ELF::R_Z80_ADDR24_SEGMENT_LO: *Loc = V; return true;
-  case ELF::R_Z80_ADDR16_HI:
-  case ELF::R_Z80_ADDR24_SEGMENT_HI: *Loc = V >> 8; return true;
-  case ELF::R_Z80_PCREL_8: *Loc = V - 1; return isIntN(8, V - 1);
-  case ELF::R_Z80_PCREL_16: write16(Loc, V - 1); return isIntN(16, V - 1);
-  case ELF::R_Z80_ADDR24:
-    write16(Loc, V);
-    Loc[2] = V >> 16;
-    return Fits();
-  case ELF::R_Z80_ADDR24_BANK: *Loc = V >> 16; return true;
-  case ELF::R_SM83_LDH8: *Loc = V - 0xFF00; return Fits();
-  case ELF::R_Z80_FK_DATA_4:
-  case ELF::R_Z80_FK_DATA_8:
-    for (unsigned I = 0; I < (Type == ELF::R_Z80_FK_DATA_4 ? 4 : 8); ++I)
-      Loc[I] = uint64_t(V) >> (8 * I);
-    return true;
-  default: return false;
-  }
-}
-
-using ValueBytes = SmallVector<std::pair<unsigned, unsigned>, 4>;
-
-/// The bytes a relocation writes, as an offset and the bit of the value each
-/// starts at, for one against a symbol whose value is unknown. Nothing for a
-/// PC-relative one, which also depends on where it is.
-static std::optional<ValueBytes> valueBytes(uint32_t Type) {
-  switch (Type) {
-  case ELF::R_Z80_NONE: return ValueBytes();
-  case ELF::R_Z80_IMM8:
-  case ELF::R_Z80_ADDR8:
-  case ELF::R_Z80_DISP8:
-  case ELF::R_SM83_LDH8:
-  case ELF::R_Z80_ADDR16_LO:
-  case ELF::R_Z80_ADDR24_SEGMENT_LO: return ValueBytes{{0, 0}};
-  case ELF::R_Z80_ADDR16_HI:
-  case ELF::R_Z80_ADDR24_SEGMENT_HI: return ValueBytes{{0, 8}};
-  case ELF::R_Z80_ADDR24_BANK: return ValueBytes{{0, 16}};
-  case ELF::R_Z80_ADDR16:
-  case ELF::R_Z80_IMM16:
-  case ELF::R_Z80_ADDR24_SEGMENT:
-  case ELF::R_Z80_ADDR_ASCIZ:
-  case ELF::R_Z80_ADDR13: return ValueBytes{{0, 0}, {1, 8}};
-  case ELF::R_Z80_ADDR24: return ValueBytes{{0, 0}, {1, 8}, {2, 16}};
-  case ELF::R_Z80_FK_DATA_4:
-    return ValueBytes{{0, 0}, {1, 8}, {2, 16}, {3, 24}};
+  case ELF::R_Z80_NONE: return RelocType{};
+  case ELF::R_Z80_8:
+    return RelocType{{{0, 0}}, LDH ? R(0xFF00, 0xFFFF) : R(-0x100, 0xFF)};
+  case ELF::R_Z80_8_DIS: return RelocType{{{0, 0}}, R(-0x80, 0x7F)};
+  case ELF::R_Z80_8_PCREL: return RelocType{{{0, 0}}, R(-0x80, 0x7F), true};
+  case ELF::R_Z80_16: return RelocType{{{0, 0}, {1, 8}}, R(-0x8000, 0xFFFF)};
+  case ELF::R_Z80_16_BE: return RelocType{{{0, 8}, {1, 0}}, R(-0x8000, 0xFFFF)};
+  case ELF::R_Z80_24:
+    return RelocType{{{0, 0}, {1, 8}, {2, 16}}, R(-0x800000, 0xFFFFFF)};
+  case ELF::R_Z80_32: return RelocType{{{0, 0}, {1, 8}, {2, 16}, {3, 24}}};
+  case ELF::R_Z80_BYTE0: return RelocType{{{0, 0}}};
+  case ELF::R_Z80_BYTE1: return RelocType{{{0, 8}}};
+  case ELF::R_Z80_BYTE2: return RelocType{{{0, 16}}};
+  case ELF::R_Z80_BYTE3: return RelocType{{{0, 24}}};
+  case ELF::R_Z80_WORD0: return RelocType{{{0, 0}, {1, 8}}};
+  case ELF::R_Z80_WORD1: return RelocType{{{0, 16}, {1, 24}}};
   default: return std::nullopt;
   }
 }
@@ -242,6 +187,7 @@ Expected<AsmLibrary> AsmLibrary::assemble(Cpu C, ArrayRef<std::string> Files) {
     return createStringError("%s", Err.c_str());
 
   AsmLibrary L;
+  L.C = C;
   for (const std::string &F : Files) {
     auto Buf = assembleFile(*T, TT, F);
     if (!Buf)
@@ -348,6 +294,7 @@ Expected<Image> AsmLibrary::link(ArrayRef<std::string> Roots,
 
   // Code first, then data, in file order from address 0.
   Image Img;
+  Img.C = C;
   std::map<std::pair<size_t, uint64_t>, uint32_t> Base;
   std::set<std::pair<size_t, uint64_t>> Exec;
   uint32_t Addr = 0;
@@ -460,34 +407,39 @@ Expected<Image> AsmLibrary::link(ArrayRef<std::string> Roots,
         if (!Addend)
           return Addend.takeError();
         uint32_t Type = Rel.getType();
+        bool LDH = C == Cpu::SM83 && Type == ELF::R_Z80_8 && P > 0 &&
+                   (Img.Mem[P - 1] == 0xE0 || Img.Mem[P - 1] == 0xF0);
+        std::optional<RelocType> R = relocOf(Type, LDH);
+        if (!R)
+          return createStringError("%s: unknown relocation type %u at 0x%04x",
+                                   File.str().c_str(), Type, P);
+        if (P + R->Bytes.size() > Img.Mem.size())
+          return createStringError("%s: relocation at the end of memory",
+                                   File.str().c_str());
         if (!Unknown.empty()) {
-          auto Bytes = valueBytes(Type);
-          if (!Bytes)
+          if (R->PCRel)
             return createStringError("%s: relocation of type %u at 0x%04x "
                                      "needs the value of %s",
                                      File.str().c_str(), Type, P,
                                      Unknown.c_str());
-          for (auto [Off, Shift] : *Bytes) {
-            if (P + Off >= Img.Mem.size())
-              return createStringError("%s: relocation at the end of memory",
-                                       File.str().c_str());
+          for (auto [Off, Shift] : R->Bytes) {
             Img.Mem[P + Off] = 0;
             Img.SymbolBytes[uint16_t(P + Off)] = {Unknown, *Addend, Shift};
           }
-          if (auto R = valueRange(Type); R && Fields)
-            Fields->push_back({Unknown, *Addend, R->first, R->second});
+          if (R->Range && Fields)
+            Fields->push_back(
+                {Unknown, *Addend, R->Range->first, R->Range->second});
           continue;
         }
         V += *Addend;
-        if (Type == ELF::R_Z80_PCREL_8 || Type == ELF::R_Z80_PCREL_16)
+        if (R->PCRel)
           V -= P;
-        if (P + 8 > Img.Mem.size())
-          return createStringError("%s: relocation at the end of memory",
-                                   File.str().c_str());
-        if (!relocate(&Img.Mem[P], Type, V))
+        if (R->Range && (V < R->Range->first || V > R->Range->second))
           return createStringError("%s: relocation of type %u at 0x%04x is "
-                                   "unknown or out of range",
+                                   "out of range",
                                    File.str().c_str(), Type, P);
+        for (auto [Off, Shift] : R->Bytes)
+          Img.Mem[P + Off] = uint8_t(uint64_t(V) >> Shift);
       }
     }
   }

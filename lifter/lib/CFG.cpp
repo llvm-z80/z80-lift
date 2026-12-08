@@ -24,7 +24,7 @@ static const Image::SymbolByte *misplacedSymbol(const Image &Img,
   return nullptr;
 }
 
-Expected<CFG> z80lift::recoverCFG(Cpu C, const Image &Img, uint16_t Entry,
+Expected<CFG> z80lift::recoverCFG(const Image &Img, uint16_t Entry,
                                   bool OutsideLeaves) {
   CFG F;
   F.Entry = Entry;
@@ -54,7 +54,7 @@ Expected<CFG> z80lift::recoverCFG(Cpu C, const Image &Img, uint16_t Entry,
       if (Insts.count(A))
         break;
       Inst I;
-      if (!decode(C, Img.Mem.data(), A, I))
+      if (!decode(Img.C, Img.Mem.data(), A, I))
         return createStringError("%s: cannot decode 0x%04x",
                                  Img.nameAt(Entry).c_str(), A);
       if (const Image::SymbolByte *S = misplacedSymbol(Img, I))

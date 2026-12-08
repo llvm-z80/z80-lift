@@ -65,7 +65,7 @@ operand may use a number variable, as `#n` and `n (ix)` do. A number type
 cannot combine with operands. A variable's name cannot be a register's, a
 condition's or a field's of the state.
 
-A number must fit each field it is written to, as a linker checks: from -128
+A number must fit each field it is written to, as a linker checks: from -256
 to 255 for a byte, from -32768 to 65535 for a word, from -128 to 127 for an
 index displacement, and from 0xff00 to 0xffff for the address of the SM83's
 `ldh`. A case only covers the numbers that fit. An operand can add a number
