@@ -1,21 +1,12 @@
-// SM83 instruction semantics, built natively for the interpreter and as
-// bitcode for the lifter.
+// SM83 instruction semantics, built as bitcode for the lifter.
 
+#include "SM83/Selectors.h"
 #include "semantics/Declarations.h"
 #include "semantics/Flags.h"
 
 using namespace z80core;
 using namespace z80core::sem;
-
-namespace {
-
-// Selectors; the decoder uses the same numbering.
-enum R8 { B, C, D, E, H, L, MHL, A };
-enum R16 { BC, DE, HL, SP, AF };
-enum Alu { ADD, ADC, SUB, SBC, AND, XOR, OR, CP };
-enum Rot { RLC, RRC, RL, RR, SLA, SRA, SWAP, SRL };
-
-} // namespace
+using namespace z80core::sm83;
 
 static uint16_t hl(State *S) { return pair(S->H, S->L); }
 

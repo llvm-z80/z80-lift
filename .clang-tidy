@@ -1,3 +1,5 @@
+# bugprone-signed-bitwise is off: the semantics compute on bytes promoted to
+# int on purpose, as for borrows.
 Checks: >
   -*,
   clang-diagnostic-*,
@@ -6,6 +8,7 @@ Checks: >
   -clang-analyzer-security.ArrayBound,
   bugprone-*,
   -bugprone-easily-swappable-parameters,
+  -bugprone-signed-bitwise,
   -bugprone-throwing-static-initialization,
   performance-*,
   -performance-enum-size,

@@ -32,7 +32,9 @@ public:
   static llvm::Expected<std::unique_ptr<Lifter>>
   create(const z80core::Image &Img, llvm::LLVMContext &Ctx);
 
-  /// Lifts the function at Entry and every function it reaches.
+  /// Lifts the function at Entry and every function it reaches. The function
+  /// at Entry is external; the others are internal unless lifted by this too,
+  /// so the optimizer can inline them.
   llvm::Expected<llvm::Function *> lift(uint16_t Entry);
 
   /// Makes a conditional return that is taken leave the function even when it
@@ -57,6 +59,7 @@ private:
   Lifter(const z80core::Image &Img, std::unique_ptr<llvm::Module> M)
       : Img(Img), M(std::move(M)) {}
 
+  llvm::Expected<llvm::Function *> liftInternal(uint16_t Entry);
   llvm::Error buildBody(const CFG &F, llvm::Function *Fn);
   llvm::Value *argValue(llvm::IRBuilderBase &B, const z80core::Inst &I,
                         unsigned K);

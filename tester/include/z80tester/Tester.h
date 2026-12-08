@@ -105,7 +105,7 @@ struct TestPlan {
   // Worked out by finishPlan.
   std::vector<Draw> Draws;
   std::vector<ExampleValues> ExampleInputs;
-  LiftedFn Fn = nullptr; // null runs the interpreter
+  LiftedFn Fn = nullptr;
 };
 
 struct TestResult {

@@ -1,14 +1,5 @@
 # Runs lifted runtime functions against the contracts in their assembly.
 
-if("Z80" IN_LIST LLVM_TARGETS_TO_BUILD)
-  set(assembler ON)
-else()
-  set(assembler OFF)
-endif()
-option(Z80LIFT_TESTER_ASSEMBLER
-  "Let z80-test assemble the runtime's sources; needs LLVM's Z80 target"
-  ${assembler})
-
 if(LLVM_ENABLE_RTTI AND LLVM_ENABLE_EH
    AND EXISTS ${PROJECT_SOURCE_DIR}/alive2/CMakeLists.txt)
   set(alive2 ON)
@@ -24,25 +15,15 @@ set(sources
   lib/Contract.cpp
   lib/Jit.cpp
   lib/Rules.cpp
-  lib/Tester.cpp)
-set(components Core BitReader OrcJIT native)
-if(Z80LIFT_TESTER_ASSEMBLER)
-  if(NOT "Z80" IN_LIST LLVM_TARGETS_TO_BUILD)
-    message(FATAL_ERROR "Z80LIFT_TESTER_ASSEMBLER needs an LLVM built with "
-      "the Z80 target, such as llvm-z80's; ${LLVM_DIR} has "
-      "${LLVM_TARGETS_TO_BUILD}")
-  endif()
-  list(APPEND sources lib/Assembler.cpp)
-  list(APPEND components MC MCParser Object Z80AsmParser Z80Desc Z80Info)
-endif()
+  lib/Tester.cpp
+  lib/Assembler.cpp)
+set(components Core BitReader OrcJIT native
+  MC MCParser Object Z80AsmParser Z80Desc Z80Info)
 
 add_library(z80tester STATIC ${sources})
 z80lift_llvm_libs(llvm_libs ${components})
 target_include_directories(z80tester PUBLIC include)
 target_link_libraries(z80tester PUBLIC z80lift ${llvm_libs})
-if(Z80LIFT_TESTER_ASSEMBLER)
-  target_compile_definitions(z80tester PUBLIC Z80TESTER_ASSEMBLER)
-endif()
 
 if(Z80LIFT_TESTER_ALIVE2)
   if(NOT (LLVM_ENABLE_RTTI AND LLVM_ENABLE_EH))

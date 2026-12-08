@@ -1,21 +1,13 @@
-// Z80 instruction semantics, built natively for the interpreter and as bitcode
-// for the lifter. Undocumented flag bits 3 and 5 are not modelled.
+// Z80 instruction semantics, built as bitcode for the lifter. Undocumented
+// flag bits 3 and 5 are not modelled.
 
+#include "Z80/Selectors.h"
 #include "semantics/Declarations.h"
 #include "semantics/Flags.h"
 
 using namespace z80core;
 using namespace z80core::sem;
-
-namespace {
-
-// Selectors; the decoder uses the same numbering.
-enum R8 { B, C, D, E, H, L, MHL, A, IXH, IXL, IYH, IYL, MIX, MIY };
-enum R16 { BC, DE, HL, SP, AF, IX, IY };
-enum Alu { ADD, ADC, SUB, SBC, AND, XOR, OR, CP };
-enum Rot { RLC, RRC, RL, RR, SLA, SRA, SLL, SRL };
-
-} // namespace
+using namespace z80core::z80;
 
 static uint16_t hl(State *S) { return pair(S->H, S->L); }
 static uint16_t ix(State *S) { return pair(S->IXH, S->IXL); }

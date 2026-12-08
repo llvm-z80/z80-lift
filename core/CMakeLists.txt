@@ -1,12 +1,11 @@
-# The machine model: decoding, the instruction semantics and an interpreter.
+# The machine model: decoding and the instruction semantics.
 
 set(semantics
   semantics/Common.cpp
   Z80/Semantics.cpp
   SM83/Semantics.cpp)
 
-# The semantics are built twice: natively for the interpreter, and as bitcode
-# for code generators.
+# The semantics are built as bitcode, which the lifter inlines.
 z80lift_add_bitcode(z80core-semantics-bc
   NAMESPACE z80core
   FUNCTION semanticsBitcode
@@ -17,11 +16,9 @@ z80lift_add_bitcode(z80core-semantics-bc
 add_library(z80core STATIC
   lib/Decoder.cpp
   lib/Image.cpp
-  lib/Interp.cpp
   lib/Semantics.cpp
   Z80/Decoder.cpp
-  SM83/Decoder.cpp
-  ${semantics})
+  SM83/Decoder.cpp)
 
 z80lift_llvm_libs(llvm_libs Support Object)
 target_include_directories(z80core

@@ -5,9 +5,7 @@
 #ifdef Z80TESTER_ALIVE2
 #include "z80tester/Prover.h"
 #endif
-#ifdef Z80TESTER_ASSEMBLER
 #include "z80tester/Assembler.h"
-#endif
 
 #include "z80lift/Lifter.h"
 
@@ -36,8 +34,7 @@ cl::OptionCategory Category("z80-test options");
 
 cl::opt<std::string>
     InputPath(cl::Positional, cl::Required,
-              cl::desc("<linked image, assembly file or directory, or "
-                       "rules file>"),
+              cl::desc("<assembly file or directory, or rules file>"),
               cl::cat(Category));
 
 cl::list<std::string>
@@ -46,7 +43,7 @@ cl::list<std::string>
                    "contract, or every rule)"),
           cl::cat(Category));
 
-cl::opt<Cpu> CpuFlag("cpu", cl::desc("CPU of the program"),
+cl::opt<Cpu> CpuFlag("cpu", cl::desc("CPU of the assembly or rules"),
                      cl::values(clEnumValN(Cpu::Z80, "z80", "Z80 (default)"),
                                 clEnumValN(Cpu::SM83, "sm83", "SM83")),
                      cl::init(Cpu::Z80), cl::cat(Category));
@@ -60,13 +57,6 @@ cl::list<std::string>
 cl::opt<std::string> ClangPath("clang",
                                cl::desc("clang to compile the contracts with"),
                                cl::init(Z80TESTER_CLANG), cl::cat(Category));
-
-enum class Engine { Jit, Interp };
-cl::opt<Engine> EngineFlag(
-    "engine", cl::desc("How to run the runtime functions"),
-    cl::values(clEnumValN(Engine::Jit, "jit", "lifted and JIT-compiled"),
-               clEnumValN(Engine::Interp, "interp", "core's interpreter")),
-    cl::init(Engine::Jit), cl::cat(Category));
 
 cl::opt<unsigned> Threads("threads",
                           cl::desc("Worker threads (default: all cores)"),
@@ -118,11 +108,6 @@ template <typename T> static T check(Expected<T> V) {
 /// The C name of an assembler symbol.
 static std::string cName(StringRef Asm) {
   return Asm.starts_with("_") ? Asm.drop_front().str() : Asm.str();
-}
-
-static bool isAssembly(StringRef Path) {
-  StringRef Ext = sys::path::extension(Path);
-  return sys::fs::is_directory(Path) || Ext == ".asm" || Ext == ".s";
 }
 
 /// The *.asm files of a directory, sorted, by their real paths.
@@ -194,63 +179,33 @@ static int runCheck() {
   Cpu C = CpuFlag;
   // Contracts come from the sources under test and from --contracts. Sources
   // are linked once the functions to test are known.
-  std::vector<std::string> Sources;
+  SmallString<128> Input;
+  if (std::error_code EC = sys::fs::real_path(InputPath, Input))
+    fail(createStringError(EC, "%s: %s", InputPath.c_str(),
+                           EC.message().c_str()));
+  bool Dir = sys::fs::is_directory(Input);
+  StringRef DirPath = Dir ? StringRef(Input) : sys::path::parent_path(Input);
+  std::vector<std::string> Files = check(asmFiles(DirPath));
+  if (!Dir && !is_contained(Files, Input))
+    Files.push_back(Input.str().str());
+  AsmLibrary Lib = check(AsmLibrary::assemble(C, Files));
   std::vector<std::string> Published; // global symbols to have contracts
-  std::optional<Image> Img;
-#ifdef Z80TESTER_ASSEMBLER
-  std::optional<AsmLibrary> Lib;
-#endif
-  if (isAssembly(InputPath)) {
-#ifdef Z80TESTER_ASSEMBLER
-    SmallString<128> Input;
-    if (std::error_code EC = sys::fs::real_path(InputPath, Input))
-      fail(createStringError(EC, "%s: %s", InputPath.c_str(),
-                             EC.message().c_str()));
-    bool Dir = sys::fs::is_directory(Input);
-    StringRef DirPath = Dir ? StringRef(Input) : sys::path::parent_path(Input);
-    std::vector<std::string> Files = check(asmFiles(DirPath));
-    if (!Dir && !is_contained(Files, Input))
-      Files.push_back(Input.str().str());
-    Lib = check(AsmLibrary::assemble(C, Files));
-    Sources.push_back(Input.str().str());
-    for (const std::string &F :
-         Dir ? Files : std::vector<std::string>{Input.str().str()})
-      if (Lib->linkable(F))
-        append_range(Published, Lib->globals(F));
-    llvm::sort(Published);
-#else
-    fail(createStringError("%s: this z80-test cannot assemble; build it "
-                           "with Z80LIFT_TESTER_ASSEMBLER, or give it a "
-                           "linked image",
-                           InputPath.c_str()));
-#endif
-  } else {
-    if (ContractPaths.empty())
-      fail(createStringError("a linked image needs --contracts"));
-    Img = check(Image::load(InputPath));
-    Published.assign(Img->Globals.begin(), Img->Globals.end());
-  }
-  append_range(Sources, ContractPaths);
+  for (const std::string &F :
+       Dir ? Files : std::vector<std::string>{Input.str().str()})
+    if (Lib.linkable(F))
+      append_range(Published, Lib.globals(F));
+  llvm::sort(Published);
 
+  std::vector<std::string> Sources = {Input.str().str()};
+  append_range(Sources, ContractPaths);
   std::vector<Contract> All = check(loadContracts(Sources, C));
-  std::vector<Contract> Contracts = selectContracts(
-      [&](StringRef Name) {
-#ifdef Z80TESTER_ASSEMBLER
-        if (Lib)
-          return Lib->defines(Name);
-#endif
-        return Img->lookup(Name).has_value();
-      },
-      All);
-#ifdef Z80TESTER_ASSEMBLER
-  if (Lib) {
-    std::vector<std::string> Roots;
-    Roots.reserve(Contracts.size());
-    for (const Contract &K : Contracts)
-      Roots.push_back(K.Name);
-    Img = check(Lib->link(Roots));
-  }
-#endif
+  std::vector<Contract> Contracts =
+      selectContracts([&](StringRef Name) { return Lib.defines(Name); }, All);
+  std::vector<std::string> Roots;
+  Roots.reserve(Contracts.size());
+  for (const Contract &K : Contracts)
+    Roots.push_back(K.Name);
+  const Image Img = check(Lib.link(Roots));
 
   std::unique_ptr<MemoryBuffer> Bitcode =
       check(compileContracts(contractSource(Contracts), ClangPath));
@@ -278,7 +233,7 @@ static int runCheck() {
   std::vector<TestPlan> Plans;
   for (size_t I = 0; I < Contracts.size(); ++I) {
     const Contract &K = Contracts[I];
-    TestPlan P = check(planTest(*Img, K, Signatures.at(Sigs[I])));
+    TestPlan P = check(planTest(Img, K, Signatures.at(Sigs[I])));
     if (!K.Requires.empty())
       P.Requires = {&K.Requires.front(), K.Requires.front().where(),
                     check(J->adapter(requiresFunction(I)))};
@@ -304,16 +259,14 @@ static int runCheck() {
     Plans.push_back(std::move(P));
   }
 
-  if (EngineFlag == Engine::Jit) {
-    auto Ctx = std::make_unique<LLVMContext>();
-    auto L = check(z80lift::Lifter::create(*Img, *Ctx));
-    for (const TestPlan &P : Plans)
-      check(L->lift(P.Entry));
-    L->optimize();
-    check(J->addLifted(L->takeModule(), std::move(Ctx)));
-    for (TestPlan &P : Plans)
-      P.Fn = check(J->lifted(Img->nameAt(P.Entry)));
-  }
+  auto Ctx = std::make_unique<LLVMContext>();
+  auto L = check(z80lift::Lifter::create(Img, *Ctx));
+  for (const TestPlan &P : Plans)
+    check(L->lift(P.Entry));
+  L->optimize();
+  check(J->addLifted(L->takeModule(), std::move(Ctx)));
+  for (TestPlan &P : Plans)
+    P.Fn = check(J->lifted(Img.nameAt(P.Entry)));
 
   TestOptions O;
   O.Threads = Threads;
@@ -344,7 +297,7 @@ static int runCheck() {
     const TestPlan &P = Plans[I];
     const Contract &K = Contracts[I];
     if (!P.OnlyExamples || !P.Examples.empty()) {
-      TestResult R = runTest(P, *Img, O);
+      TestResult R = runTest(P, Img, O);
       bool Ok = R.Mismatches == 0 && R.Faults == 0;
       AllOk &= Ok;
       outs() << left_justify(P.Name, Width)
@@ -376,7 +329,7 @@ static int runCheck() {
            << formatv(" {0,12} {1,-9} {2,12}          ", "", "(proof)", "");
 #ifdef Z80TESTER_ALIVE2
     Expected<ProofResult> R =
-        prove(P, K, I, *Img, ProofBitcode->getMemBufferRef(), PO);
+        prove(P, K, I, Img, ProofBitcode->getMemBufferRef(), PO);
     if (!R) {
       AllOk = false;
       status(false);
@@ -410,7 +363,7 @@ static int runCheck() {
         TestPlan Q = P;
         Q.OnlyExamples = true;
         Q.ExampleInputs = {Ex};
-        Reports = runTest(Q, *Img, O).Reports;
+        Reports = runTest(Q, Img, O).Reports;
       }
       WithColor(outs(), raw_ostream::RED) << "  Alive2: " << R->Verdict << '\n';
       for (const std::string &Rep : Reports)
@@ -435,7 +388,7 @@ static int runCheck() {
   return AllOk ? 0 : 1;
 }
 
-#if defined(Z80TESTER_ASSEMBLER) && defined(Z80TESTER_ALIVE2)
+#ifdef Z80TESTER_ALIVE2
 static std::string hex(uint64_t V, unsigned Bits) {
   return (Bits == 8 ? formatv("0x{0:x-2}", V) : formatv("0x{0:x-4}", V)).str();
 }
@@ -803,11 +756,11 @@ int main(int argc, char **argv) {
       "Tests the llvm-z80 runtime against its contracts, or proves rewrite "
       "rules\n");
   if (sys::path::extension(InputPath) == ".rules") {
-#if defined(Z80TESTER_ASSEMBLER) && defined(Z80TESTER_ALIVE2)
+#ifdef Z80TESTER_ALIVE2
     return runRules();
 #else
     fail(createStringError("%s: proving rules needs a z80-test built with "
-                           "Z80LIFT_TESTER_ASSEMBLER and Alive2",
+                           "Alive2",
                            InputPath.c_str()));
 #endif
   }

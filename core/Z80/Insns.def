@@ -2,7 +2,7 @@
 // names the semantics function z80_<Name> and how the instruction leaves.
 //
 // Arguments a, b, c are listed per entry. An 8-bit operand is a selector from
-// R8 in Z80/Semantics.cpp plus a displacement for (IX+d) and (IY+d); a 16-bit
+// R8 in Z80/Selectors.h plus a displacement for (IX+d) and (IY+d); a 16-bit
 // register is a selector from R16. Jump and call targets are absolute.
 
 #ifndef INST

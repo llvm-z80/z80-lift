@@ -67,7 +67,6 @@ void Image::addSymbol(StringRef Name, uint16_t Addr, bool Global) {
   Addrs.emplace(Name.str(), Addr);
   if (Global) {
     Entries.insert(Addr);
-    Globals.insert(Name.str());
     Names[Addr] = Name.str();
   } else if (!Names.count(Addr)) {
     Names[Addr] = Name.str();

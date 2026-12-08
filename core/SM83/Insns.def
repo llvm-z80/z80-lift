@@ -2,7 +2,7 @@
 // names the semantics function sm83_<Name> and how the instruction leaves.
 //
 // Arguments a, b, c are listed per entry. An 8-bit operand is a selector from
-// R8 in SM83/Semantics.cpp and a 16-bit register one from R16. Jump and call
+// R8 in SM83/Selectors.h and a 16-bit register one from R16. Jump and call
 // targets are absolute; e is a signed byte.
 
 #ifndef INST

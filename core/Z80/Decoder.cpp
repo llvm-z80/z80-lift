@@ -2,15 +2,13 @@
 // x/y/z/p/q split of the opcode byte.
 
 #include "Insns.h"
+#include "Z80/Selectors.h"
 
 using namespace z80core;
 using namespace z80core::z80;
 
 namespace {
 
-// Selectors; must match Z80/Semantics.cpp.
-enum R8 { B, C, D, E, H, L, MHL, A, IXH, IXL, IYH, IYL, MIX, MIY };
-enum R16 { BC, DE, HL, SP, AF, IX, IY };
 enum Prefix { NoPrefix, PrefixIX, PrefixIY };
 
 } // namespace
@@ -27,7 +25,7 @@ public:
   }
 
   bool run() {
-    uint8_t Opc = fetch();
+    unsigned Opc = fetch();
     bool Ok;
     switch (Opc) {
     case 0xCB: Ok = cb(); break;
@@ -49,7 +47,7 @@ private:
 
   uint16_t fetch16() {
     uint16_t Lo = fetch();
-    return Lo | fetch() << 8;
+    return Lo | unsigned(fetch()) << 8;
   }
 
   Arg imm8() {
@@ -115,7 +113,7 @@ private:
 
   Arg disp(unsigned R) { return isIndexed(R) ? imm8() : Arg(); }
 
-  bool base(uint8_t Opc, Prefix P) {
+  bool base(unsigned Opc, Prefix P) {
     unsigned X = Opc >> 6, Y = Opc >> 3 & 7, Z = Opc & 7;
     switch (X) {
     case 0: return block0(Y, Z, P);
@@ -157,13 +155,9 @@ private:
       }
       }
     case 1:
-      if (!Q) {
-        unsigned R = rp(P2, P);
-        return emit(LD_R16_NN, R, imm16());
-      } else {
-        unsigned Dst = hlReg(P), Src = rp(P2, P);
-        return emit(ADD_R16, Dst, Src);
-      }
+      if (!Q)
+        return emit(LD_R16_NN, rp(P2, P), imm16());
+      return emit(ADD_R16, hlReg(P), rp(P2, P));
     case 2:
       switch (P2) {
       case 0:
@@ -275,7 +269,7 @@ private:
     }
   }
 
-  bool bitOp(uint8_t Opc, unsigned R, Arg D) {
+  bool bitOp(unsigned Opc, unsigned R, Arg D) {
     unsigned X = Opc >> 6, Y = Opc >> 3 & 7;
     switch (X) {
     case 0: return emit(ROT, Y, R, D);
@@ -286,7 +280,7 @@ private:
   }
 
   bool cb() {
-    uint8_t Opc = fetch();
+    unsigned Opc = fetch();
     return bitOp(Opc, Opc & 7, 0);
   }
 
@@ -294,14 +288,14 @@ private:
   // are undocumented and rejected.
   bool indexedCB(Prefix P) {
     Arg D = imm8();
-    uint8_t Opc = fetch();
+    unsigned Opc = fetch();
     if (Opc >> 6 != 1 && (Opc & 7) != 6)
       return false;
     return bitOp(Opc, P == PrefixIX ? MIX : MIY, D);
   }
 
   bool ed() {
-    uint8_t Opc = fetch();
+    unsigned Opc = fetch();
     unsigned X = Opc >> 6, Y = Opc >> 3 & 7, Z = Opc & 7;
     unsigned P2 = Y >> 1, Q = Y & 1;
     if (X == 1) {

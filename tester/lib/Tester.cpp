@@ -4,7 +4,6 @@
 // not depend on how the inputs are split between threads.
 
 #include "z80tester/Tester.h"
-#include "z80core/Interp.h"
 
 #include "llvm/Support/FormatVariadic.h"
 
@@ -612,18 +611,12 @@ private:
     S.StepLimit = O.StepLimit;
     S.WriteLo = HasPointers ? ArenaLo : StackLo;
     S.WriteHi = WindowHi;
-    bool Decoded = true;
-    if (P.Fn)
-      P.Fn(&S, M);
-    else
-      Decoded = run(P.C, S, M, Sentinel);
+    P.Fn(&S, M);
     R.MaxSteps = std::max(R.MaxSteps, S.Steps);
 
     std::string Problem;
     uint16_t WantSP = Base + L.Popped;
-    if (!Decoded)
-      Problem = formatv("cannot decode 0x{0:x-4}", S.PC).str();
-    else if (S.Fault == FaultStepLimit)
+    if (S.Fault == FaultStepLimit)
       Problem = "does not return within the step limit";
     else if (S.Fault == FaultBadWrite)
       Problem = formatv("writes to 0x{0:x-4}", S.FaultAddr).str();

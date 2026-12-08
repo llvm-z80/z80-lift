@@ -2,14 +2,12 @@
 // decoder; the SM83 replaces the Z80's I/O, exchange and prefix opcodes.
 
 #include "Insns.h"
+#include "SM83/Selectors.h"
 
 using namespace z80core;
 using namespace z80core::sm83;
 
 namespace {
-
-// Selectors; must match SM83/Semantics.cpp.
-enum R16 { BC, DE, HL, SP, AF };
 
 class Decoder {
 public:
@@ -19,7 +17,7 @@ public:
   }
 
   bool run() {
-    uint8_t Opc = fetch();
+    unsigned Opc = fetch();
     bool Ok = Opc == 0xCB ? cb() : base(Opc);
     I.Len = uint16_t(Pos - I.Addr);
     return Ok;
@@ -34,7 +32,7 @@ private:
 
   uint16_t fetch16() {
     uint16_t Lo = fetch();
-    return Lo | fetch() << 8;
+    return Lo | unsigned(fetch()) << 8;
   }
 
   Arg imm8() {
@@ -74,7 +72,7 @@ private:
     return T[P2];
   }
 
-  bool base(uint8_t Opc) {
+  bool base(unsigned Opc) {
     unsigned X = Opc >> 6, Y = Opc >> 3 & 7, Z = Opc & 7;
     switch (X) {
     case 0: return block0(Y, Z);
@@ -200,7 +198,7 @@ private:
   }
 
   bool cb() {
-    uint8_t Opc = fetch();
+    unsigned Opc = fetch();
     unsigned X = Opc >> 6, Y = Opc >> 3 & 7, R = Opc & 7;
     switch (X) {
     case 0: return emit(ROT, Y, R);

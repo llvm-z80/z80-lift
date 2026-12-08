@@ -7,8 +7,8 @@ where they run 10 to 50 times faster than under z88dk-ticks. It is mainly
 used to validate the [llvm-z80](https://github.com/llvm-z80/llvm-z80) runtime
 library.
 
-z80-lift takes the linked runtime image and turns each function into LLVM IR
-with an explicit model of the CPU. That IR is then
+z80-lift turns each function into LLVM IR with an explicit model of the CPU.
+For the runtime, that IR is then
 
 - **tested**: JIT-compiled and checked against the function's contract.
 - **proved**: checked against the contract for every input with
@@ -46,28 +46,15 @@ z80-lift --raw prog.elf main
 It tests or proves runtime functions against contracts written as `;@`
 comments in the runtime's assembly; see
 [tester/docs/Contracts.md](tester/docs/Contracts.md). Given a file, it checks
-the contracts in that file; given a directory, every contract in it.
+the contracts in that file; given a directory, every contract in it. It
+assembles the code for the Z80 unless given `--cpu=sm83`.
 
 ```sh
 z80-test <llvm-z80>/compiler-rt/lib/builtins/z80
-z80-test --cpu=sm83 <llvm-z80>/compiler-rt/lib/builtins/sm83/divhi3.asm
-```
-
-It also takes the runtime linked into one image per CPU.
-
-```sh
-# Link the runtime of an llvm-z80 build into build/images/
-scripts/import-runtime.sh <llvm-z80-build-dir>
-
-# Test every function that has a contract, or some of them
-z80-test build/images/z80-runtime.elf \
-    --contracts <llvm-z80>/compiler-rt/lib/builtins/z80
-z80-test --cpu=sm83 build/images/sm83-runtime.elf \
-    --contracts <llvm-z80>/compiler-rt/lib/builtins/sm83 __divhi3 roundf
+z80-test --cpu=sm83 <llvm-z80>/compiler-rt/lib/builtins/sm83 __divhi3 roundf
 
 # Add contracts from a separate file
-z80-test build/images/z80-runtime.elf \
-    --contracts <llvm-z80>/compiler-rt/lib/builtins/z80 --contracts extra.contracts
+z80-test <llvm-z80>/compiler-rt/lib/builtins/z80 --contracts extra.contracts
 ```
 
 It also proves rewrite rules, such as a compiler's peepholes, written in a

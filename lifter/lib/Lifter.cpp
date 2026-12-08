@@ -101,6 +101,13 @@ Value *Lifter::argValue(IRBuilderBase &B, const Inst &I, unsigned K) {
 }
 
 Expected<llvm::Function *> Lifter::lift(uint16_t Entry) {
+  Expected<llvm::Function *> Fn = liftInternal(Entry);
+  if (Fn)
+    (*Fn)->setLinkage(GlobalValue::ExternalLinkage);
+  return Fn;
+}
+
+Expected<llvm::Function *> Lifter::liftInternal(uint16_t Entry) {
   if (auto It = Lifted.find(Entry); It != Lifted.end())
     return It->second;
   Expected<CFG> F = recoverCFG(Img, Entry, JumpsOutsideLeave);
@@ -110,7 +117,7 @@ Expected<llvm::Function *> Lifter::lift(uint16_t Entry) {
   LLVMContext &Ctx = M->getContext();
   auto *Ptr = PointerType::getUnqual(Ctx);
   auto *FTy = FunctionType::get(Type::getVoidTy(Ctx), {Ptr, Ptr}, false);
-  auto *Fn = llvm::Function::Create(FTy, GlobalValue::ExternalLinkage,
+  auto *Fn = llvm::Function::Create(FTy, GlobalValue::InternalLinkage,
                                     Img.nameAt(Entry), *M);
   Fn->getArg(0)->setName("state");
   Fn->getArg(1)->setName("mem");
@@ -120,7 +127,7 @@ Expected<llvm::Function *> Lifter::lift(uint16_t Entry) {
   Lifted[Entry] = Fn;
 
   for (uint16_t Callee : F->Callees)
-    if (auto R = lift(Callee); !R)
+    if (auto R = liftInternal(Callee); !R)
       return R.takeError();
   if (Error E = buildBody(*F, Fn))
     return std::move(E);

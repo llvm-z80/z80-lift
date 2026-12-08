@@ -1,4 +1,4 @@
-// CPU state shared by the semantics, the interpreter and the lifted IR.
+// CPU state shared by the semantics and the lifted IR.
 
 #ifndef Z80CORE_STATE_H
 #define Z80CORE_STATE_H

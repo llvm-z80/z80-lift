@@ -33,9 +33,6 @@ struct Image {
   /// One name per address, preferring global symbols, for printing.
   std::map<uint16_t, std::string> Names;
 
-  /// The names of the global symbols in executable sections.
-  std::set<std::string, std::less<>> Globals;
-
   /// Every symbol in an executable section by name.
   std::map<std::string, uint16_t, std::less<>> Addrs;
 

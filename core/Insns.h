@@ -27,6 +27,8 @@ enum Op : unsigned {
 struct Arg {
   unsigned V = 0;
   Field F;
+  // Implicit, so that a decoded value can be passed where an Arg is expected.
+  // NOLINTNEXTLINE(misc-explicit-constructor)
   Arg(unsigned V = 0) : V(V) {}
   Arg(unsigned V, Field F) : V(V), F(F) {}
 };

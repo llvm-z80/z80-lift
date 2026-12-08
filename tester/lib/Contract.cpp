@@ -331,11 +331,12 @@ static Expected<Contract> parsePrototype(StringRef Text, StringRef File,
   if (Placed) {
     K.Placed = true;
     for (size_t I = 0; I < Places.size(); ++I) {
-      if (!Places[I])
+      const auto &Place = Places[I];
+      if (!Place)
         return createStringError("%s: '%s' needs __reg() or __stack(), as "
                                  "other values have places",
                                  Where.c_str(), Params[I].Name.str().c_str());
-      K.ParamPlaces.push_back(*Places[I]);
+      K.ParamPlaces.push_back(*Place);
     }
     if (K.RetType != "void" && !K.RetPlace)
       return createStringError("%s: the result needs __reg(), as other values "

@@ -1,5 +1,5 @@
 // Assembles the runtime's sources with LLVM's Z80 assembler and links them into
-// an image. Only built with Z80LIFT_TESTER_ASSEMBLER.
+// an image.
 
 #ifndef Z80TESTER_ASSEMBLER_H
 #define Z80TESTER_ASSEMBLER_H

@@ -438,9 +438,9 @@ static Error rewriteMemory(Function &F, GlobalVariable *Mem,
   ReversePostOrderTraversal<Function *> RPO(&F);
   for (BasicBlock *BB : RPO)
     for (Instruction &I : *BB)
-      if (isa<LoadInst>(I) || isa<StoreInst>(I))
-        if (getUnderlyingObject(getLoadStorePointerOperand(&I), 0) == Mem)
-          Accesses.push_back(&I);
+      if ((isa<LoadInst>(I) || isa<StoreInst>(I)) &&
+          getUnderlyingObject(getLoadStorePointerOperand(&I), 0) == Mem)
+        Accesses.push_back(&I);
 
   // A slot for every byte that a store writes: whether it ran, its address
   // and the byte.

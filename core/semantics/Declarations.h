@@ -1,17 +1,10 @@
-// Declarations of the semantics functions in Z80/ and SM83/, which the
-// interpreter calls natively.
+// Declarations of the semantics functions in Z80/ and SM83/, which give them
+// the C names the lifter looks them up by.
 
 #ifndef Z80CORE_SEMANTICS_DECLARATIONS_H
 #define Z80CORE_SEMANTICS_DECLARATIONS_H
 
 #include "z80core/State.h"
-
-namespace z80core {
-
-using SemFn = void (*)(State *S, uint8_t *M, unsigned A, unsigned B,
-                       unsigned C);
-
-} // namespace z80core
 
 extern "C" {
 #define INST(Name, Kind)                                                       \
