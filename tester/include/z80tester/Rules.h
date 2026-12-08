@@ -12,6 +12,7 @@
 #include "llvm/Support/Error.h"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -58,7 +59,10 @@ struct Rule {
   std::vector<std::shared_ptr<const Expr>> Conds;
   // The assembly of each side, a line each, with the line it came from.
   std::vector<std::pair<std::string, unsigned>> Before, After;
-  std::vector<std::string> Dead;
+  // What may differ: wherever the code ends, when it runs to its end, and
+  // when it leaves for a label it does not define.
+  std::vector<std::string> Dead, DeadAtEnd;
+  std::map<std::string, std::vector<std::string>> DeadAt;
   // Whether the 32 KiB below SP may differ.
   bool DeadBelowSP = false;
   std::string File;
@@ -72,8 +76,12 @@ struct RuleInstance {
   z80core::Cpu C = z80core::Cpu::Z80;
   std::vector<std::pair<std::string, std::string>> Choice;
   std::vector<std::pair<std::string, unsigned>> Before, After;
-  // The fields of stateFields(C) that both sides must leave the same.
+  // The fields of stateFields(C) that both sides must leave the same, and
+  // those of them that may differ when the code runs to its end, or when it
+  // leaves for an address.
   std::vector<std::string> Compared;
+  std::vector<std::string> DeadAtEnd;
+  std::map<uint16_t, std::vector<std::string>> DeadAt;
   bool AboveSP = false;
   std::vector<RuleVar> Numbers;
   // What the case assumes of the numbers and the starting state.

@@ -42,7 +42,8 @@ const char *const RegisterNames[] = {
     "bc", "de", "hl", "sp", "ix", "iy", "ixh", "ixl", "iyh", "iyl"};
 const char *const ConditionNames[] = {"z", "nz", "nc", "po", "pe", "p", "m"};
 
-const char *const Functions[] = {"overlaps", "isreg"};
+const char *const Functions[] = {"overlaps", "isreg", "high", "low",
+                                 "canassign"};
 
 } // namespace
 
@@ -277,6 +278,8 @@ struct Scope {
   std::map<std::string, std::string> Operands;
   std::set<std::string> Numbers;
   Cpu C = Cpu::Z80;
+  // Whether a line assembles on C; unset when nothing can assemble.
+  std::function<bool(const std::string &)> Assembles;
 };
 
 } // namespace
@@ -405,6 +408,21 @@ static Val operandVal(const std::string &Text) {
   return Val::operand(Text);
 }
 
+/// The high or low register of a register pair, or nothing for an operand
+/// that is not one.
+static std::string halfOf(StringRef Op, bool High) {
+  static const std::map<std::string, std::pair<const char *, const char *>>
+      Halves = {{"bc", {"b", "c"}},
+                {"de", {"d", "e"}},
+                {"hl", {"h", "l"}},
+                {"ix", {"ixh", "ixl"}},
+                {"iy", {"iyh", "iyl"}}};
+  auto It = Halves.find(Op.trim().lower());
+  if (It == Halves.end())
+    return "";
+  return High ? It->second.first : It->second.second;
+}
+
 /// Evaluates as much of E as the chosen operands decide.
 static Expected<Val> fold(const Expr &E, const Scope &S) {
   auto Bad = [&](const Twine &Msg) {
@@ -442,16 +460,24 @@ static Expected<Val> fold(const Expr &E, const Scope &S) {
         return Val::operand("");
       return V;
     };
+    bool One = E.Name == "isreg" || E.Name == "high" || E.Name == "low";
+    if (One != !E.R)
+      return Bad(E.Name + "() takes " + (One ? "one operand" : "two operands"));
     auto A = Arg(*E.L);
     if (!A)
       return A;
     if (E.Name == "isreg")
       return Val::number(registerFields(A->Text).has_value());
-    if (!E.R)
-      return Bad(E.Name + "() takes two operands");
+    if (One)
+      return Val::operand(halfOf(A->Text, E.Name == "high"));
     auto B = Arg(*E.R);
     if (!B)
       return B;
+    if (E.Name == "canassign") {
+      if (!S.Assembles)
+        return Bad("canassign() needs the assembler");
+      return Val::number(S.Assembles("ld " + A->Text + ", " + B->Text));
+    }
     auto FA = operandFields(A->Text), FB = operandFields(B->Text);
     return Val::number(
         any_of(FA, [&](StringRef F) { return is_contained(FB, F); }));
@@ -609,6 +635,15 @@ static Error resolve(RuleVar &V, Cpu C, const Rule &R) {
 static bool reservedName(StringRef N) {
   return isRegisterName(N) || !fieldsNamed(StringRef(N).upper()).empty() ||
          is_contained(Functions, N);
+}
+
+/// The names in every dead list of a rule.
+static std::vector<std::string> deadNames(const Rule &R) {
+  std::vector<std::string> Out = R.Dead;
+  append_range(Out, R.DeadAtEnd);
+  for (const auto &[Label, Names] : R.DeadAt)
+    append_range(Out, Names);
+  return Out;
 }
 
 // --- Assembly -----------------------------------------------------------
@@ -805,6 +840,19 @@ Expected<std::vector<Rule>> z80tester::loadRules(StringRef Path) {
       SplitString(Items, Words, " \t,");
       for (StringRef W : Words)
         R.Dead.push_back(W.str());
+    } else if (Text.consume_front("dead at ")) {
+      auto [Where, Items] = Text.split(':');
+      Where = Where.trim();
+      if (!Text.contains(':') || Where.empty() ||
+          !all_of(Where, [](char Ch) { return isAlnum(Ch) || Ch == '_'; }))
+        return Fail("expected 'dead at end:' or 'dead at <label>:'");
+      if (Items.contains("below SP"))
+        return Fail("'below SP' goes in 'dead:', for every exit");
+      auto &List = Where == "end" ? R.DeadAtEnd : R.DeadAt[Where.str()];
+      SmallVector<StringRef> Words;
+      SplitString(Items, Words, " \t,");
+      for (StringRef W : Words)
+        List.push_back(W.str());
     } else {
       Clause = false;
     }
@@ -824,7 +872,7 @@ Expected<std::vector<Rule>> z80tester::loadRules(StringRef Path) {
     for (const auto &E : R.Conds)
       if (Error Err = checkNames(*E, R))
         return std::move(Err);
-    for (const std::string &D : R.Dead)
+    for (const std::string &D : deadNames(R))
       if (none_of(R.Vars, [&](const RuleVar &V) { return V.Name == D; }) &&
           fieldsNamed(D).empty())
         return createStringError("%s: rule %s says %s may differ, which is "
@@ -854,6 +902,44 @@ static std::set<std::string> namesIn(StringRef Line) {
   std::set<std::string> Out;
   replaceNames(Line, {}, &Out);
   return Out;
+}
+
+namespace {
+
+/// The labels of a case: those each side defines, and the others its code
+/// jumps or calls to, in order. A jump to the K-th of the others leaves the
+/// code for outsideAddress(K); a call to one returns at once.
+struct CaseLabels {
+  std::map<bool, std::set<std::string>> Defined;
+  std::vector<std::string> Outside;
+  std::set<std::string> Called;
+};
+
+} // namespace
+
+static uint16_t outsideAddress(size_t K) { return 0xF000 + K; }
+
+static CaseLabels caseLabels(const RuleInstance &I) {
+  std::set<std::string> NumberNames;
+  for (const RuleVar &V : I.Numbers)
+    NumberNames.insert(V.Name);
+  CaseLabels L;
+  for (bool After : {false, true})
+    for (const auto &[Text, Line] : After ? I.After : I.Before)
+      if (auto N = labelOf(Text))
+        L.Defined[After].insert(N->str());
+  for (bool After : {false, true})
+    for (const auto &[Text, Line] : After ? I.After : I.Before) {
+      std::optional<std::string> N = targetOf(Text);
+      if (!N || L.Defined[After].count(*N) || NumberNames.count(*N) ||
+          isRegisterName(*N))
+        continue;
+      if (!is_contained(L.Outside, *N))
+        L.Outside.push_back(*N);
+      if (StringRef(Text).ltrim().starts_with_insensitive("call"))
+        L.Called.insert(*N);
+    }
+  return L;
 }
 
 Expected<std::vector<RuleInstance>>
@@ -888,6 +974,7 @@ z80tester::instantiate(const Rule &R, Cpu C, LineCheck Assembles,
     for (const auto &L : *Side)
       LinesAt[Last(namesIn(L.first))].push_back(&L);
 
+  const std::vector<std::string> AllDead = deadNames(R);
   std::vector<RuleInstance> Out;
   Scope S;
   S.C = C;
@@ -895,6 +982,21 @@ z80tester::instantiate(const Rule &R, Cpu C, LineCheck Assembles,
     S.Numbers.insert(V.Name);
   std::vector<std::shared_ptr<const Expr>> Assumes;
   std::map<std::string, bool> Checked;
+  auto AssemblesLine = [&](const std::string &Text, unsigned Line,
+                           std::string *Err) {
+    auto [It, New] = Checked.try_emplace(Text, true);
+    if (New) {
+      std::optional<std::string> E = Assembles(Text, Line);
+      It->second = !E;
+      if (E && Err && Err->empty())
+        *Err = *E;
+    }
+    return It->second;
+  };
+  if (Assembles)
+    S.Assembles = [&](const std::string &Text) {
+      return AssemblesLine(Text, R.Line, nullptr);
+    };
 
   // Whether what can be checked once K operand variables are chosen holds.
   auto Holds = [&](size_t K) -> Expected<bool> {
@@ -913,21 +1015,14 @@ z80tester::instantiate(const Rule &R, Cpu C, LineCheck Assembles,
       if (V->K == Val::Left)
         Assumes.push_back(V->E);
     }
-    if (K && is_contained(R.Dead, Operands[K - 1].Name) &&
+    if (K && is_contained(AllDead, Operands[K - 1].Name) &&
         !registerFields(S.Operands[Operands[K - 1].Name]))
       return false;
     for (const auto *L : LinesAt[K]) {
       if (!Assembles || labelOf(L->first))
         continue;
-      std::string Text = replaceNames(L->first, S.Operands);
-      auto [It, New] = Checked.try_emplace(Text, true);
-      if (New) {
-        std::optional<std::string> Err = Assembles(Text, L->second);
-        It->second = !Err;
-        if (Err && AsmError && AsmError->empty())
-          *AsmError = *Err;
-      }
-      if (!It->second)
+      if (!AssemblesLine(replaceNames(L->first, S.Operands), L->second,
+                         AsmError))
         return false;
     }
     return true;
@@ -957,20 +1052,23 @@ z80tester::instantiate(const Rule &R, Cpu C, LineCheck Assembles,
       I.Assumes = Assumes;
       for (const RuleVar &V : Operands)
         I.Choice.push_back({V.Name, S.Operands[V.Name]});
-      std::set<std::string> Dead;
-      for (const std::string &D : R.Dead) {
-        SmallVector<StringRef, 6> Fields;
-        if (auto It = S.Operands.find(D); It != S.Operands.end())
-          Fields = *registerFields(It->second);
-        else
-          Fields = fieldsNamed(D);
-        for (StringRef F : Fields)
-          Dead.insert(F.str());
-      }
+      // The fields of the state that names stand for in this case.
+      auto FieldsOf = [&](const std::vector<std::string> &Names) {
+        std::set<std::string> Fields;
+        for (const std::string &D : Names) {
+          auto It = S.Operands.find(D);
+          for (StringRef F : It != S.Operands.end()
+                                 ? *registerFields(It->second)
+                                 : fieldsNamed(D))
+            Fields.insert(F.str());
+        }
+        return Fields;
+      };
+      std::set<std::string> Dead = FieldsOf(R.Dead);
       for (const StateField &F : stateFields(C))
         if (!Dead.count(F.Name))
           I.Compared.push_back(F.Name);
-      if (I.AboveSP && Dead.count("SP"))
+      if (I.AboveSP && FieldsOf(AllDead).count("SP"))
         return createStringError("%s: rule %s compares memory above SP, so "
                                  "SP cannot differ",
                                  R.where().c_str(), R.Name.c_str());
@@ -978,6 +1076,29 @@ z80tester::instantiate(const Rule &R, Cpu C, LineCheck Assembles,
         for (const auto &[Text, Line] : After ? R.After : R.Before)
           (After ? I.After : I.Before)
               .push_back({replaceNames(Text, S.Operands), Line});
+
+      // The compared fields that may differ at one exit only.
+      auto ComparedOf = [&](const std::vector<std::string> &Names) {
+        std::set<std::string> Fields = FieldsOf(Names);
+        std::vector<std::string> Out;
+        for (const std::string &F : I.Compared)
+          if (Fields.count(F))
+            Out.push_back(F);
+        return Out;
+      };
+      I.DeadAtEnd = ComparedOf(R.DeadAtEnd);
+      CaseLabels Labels = caseLabels(I);
+      for (const auto &[Label, Names] : R.DeadAt) {
+        auto It = find(Labels.Outside, Label);
+        if (It == Labels.Outside.end() || Labels.Called.count(Label))
+          return createStringError("%s: rule %s: the code does not jump to "
+                                   "%s outside it, so 'dead at %s:' never "
+                                   "applies",
+                                   R.where().c_str(), R.Name.c_str(),
+                                   Label.c_str(), Label.c_str());
+        I.DeadAt[outsideAddress(It - Labels.Outside.begin())] =
+            ComparedOf(Names);
+      }
       Out.push_back(std::move(I));
     }
     Assumes.resize(Mark);
@@ -993,30 +1114,9 @@ std::string z80tester::ruleLabel(bool After) {
 }
 
 std::string z80tester::instanceSource(const RuleInstance &I) {
-  std::set<std::string> NumberNames;
-  for (const RuleVar &V : I.Numbers)
-    NumberNames.insert(V.Name);
-
   // Each side has its own labels. A jump to another leaves the code, for an
   // address of its own; a call to one returns at once.
-  std::map<bool, std::set<std::string>> Defined;
-  std::vector<std::string> Outside;
-  std::set<std::string> Called;
-  for (bool After : {false, true})
-    for (const auto &[Text, Line] : After ? I.After : I.Before)
-      if (auto L = labelOf(Text))
-        Defined[After].insert(L->str());
-  for (bool After : {false, true})
-    for (const auto &[Text, Line] : After ? I.After : I.Before) {
-      std::optional<std::string> N = targetOf(Text);
-      if (!N || Defined[After].count(*N) || NumberNames.count(*N) ||
-          isRegisterName(*N))
-        continue;
-      if (!is_contained(Outside, *N))
-        Outside.push_back(*N);
-      if (StringRef(Text).ltrim().starts_with_insensitive("call"))
-        Called.insert(*N);
-    }
+  auto [Defined, Outside, Called] = caseLabels(I);
 
   std::string S;
   raw_string_ostream OS(S);
@@ -1047,7 +1147,7 @@ std::string z80tester::instanceSource(const RuleInstance &I) {
       if (Called.count(Outside[K]))
         OS << "\tret\n";
       else
-        OS << formatv("\tjp\t0x{0:x-4}\n", 0xF000 + K);
+        OS << formatv("\tjp\t0x{0:x-4}\n", outsideAddress(K));
     }
   }
   return S;

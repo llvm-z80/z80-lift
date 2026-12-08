@@ -387,7 +387,17 @@ static Function *buildSide(Module &M, const RuleInstance &I, StringRef Name,
     const StartField &SF = startField(Field);
     Value *V =
         B.CreateLoad(B.getIntNTy(SF.Bits == 16 ? 16 : 8), S.field(SF.Off));
-    Append(SF.Bits == 1 ? B.CreateTrunc(V, B.getInt1Ty()) : V);
+    if (SF.Bits == 1)
+      V = B.CreateTrunc(V, B.getInt1Ty());
+    // A field that may differ where the code ends counts as 0 there. Exit is
+    // 0 when the code ran to its end, so it is no exit address.
+    Value *Dead = B.getFalse();
+    if (is_contained(I.DeadAtEnd, Field))
+      Dead = Ended;
+    for (const auto &[Addr, Fields] : I.DeadAt)
+      if (is_contained(Fields, Field))
+        Dead = B.CreateOr(Dead, B.CreateICmpEQ(Exit, B.getInt16(Addr)));
+    Append(B.CreateSelect(Dead, Constant::getNullValue(V->getType()), V));
   }
   Value *At = B.CreateFreeze(P.At);
   Value *Byte =

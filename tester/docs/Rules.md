@@ -40,7 +40,9 @@ rule load-copy
   the runtime's sources. A line may also follow the keyword. The code after
   can be empty.
 - `dead:` lists what may differ afterwards: fields of the state, variables
-  that are registers, and `below SP`.
+  that are registers, and `below SP`. `dead at end:` and `dead at <label>:`
+  list what may differ only where the code ends that way; see
+  [Compared state](#compared-state).
 - `//` begins a comment that ends at the end of the line.
 
 ## Variables
@@ -70,7 +72,7 @@ to 255 for a byte, from -32768 to 65535 for a word, from -128 to 127 for an
 index displacement, and from 0xff00 to 0xffff for the address of the SM83's
 `ldh`. A case only covers the numbers that fit. An operand can add a number
 to a number variable, as in `(n + 1)`, but not another variable: give the sum
-a variable of its own and an `if:` that says what it equals. A number cannot
+another variable and an `if:` that sets it equal to the sum. A number cannot
 be a jump target or part of an opcode, such as the bit number of `bit`: use
 an operand variable for those.
 
@@ -86,7 +88,10 @@ A condition is an expression with C's operators and precedence. It can name:
   operands in quotes, such as `'(hl)'`;
 - `overlaps(x, y)`, whether two operands use a register in common, counting
   the registers that address memory, so that `h` overlaps `(hl)`;
-- `isreg(x)`, whether an operand is a register.
+- `isreg(x)`, whether an operand is a register;
+- `high(x)` and `low(x)`, the high and low register of a pair, such as `b`
+  and `c` for `bc`, or `''` for an operand that is not a pair;
+- `canassign(x, y)`, whether `ld x, y` assembles on the CPU.
 
 Two operands are equal when their text is, with the numbers in them equal.
 The parts of a condition that only depend on operand variables decide which
@@ -96,7 +101,7 @@ Arithmetic is on 64-bit integers and does not wrap at 16 bits: write
 `((SP - HL) & 0xffff) > 2` for an address more than two bytes below SP.
 Dividing by 0 gives 0.
 
-## What must match
+## Compared state
 
 Both sides must leave every field of the state the same, except those that
 `dead:` lists: `A` to `L`, `IXH`, `IXL`, `IYH`, `IYL`, `I`, `R`, `SP`, the
@@ -113,11 +118,29 @@ write; SP must then not differ. And both must end the same way: either both
 run to the end of their code, or both leave it for the same address, as
 `ret` or `jp (hl)` does.
 
+`dead:` applies wherever the code ends. `dead at end:` lists what may also
+differ when the code runs to its end, and `dead at <label>:` what may also
+differ when it jumps to a label that neither side defines:
+
+```
+rule and-jump
+    before:
+        rlca
+        and     a, #0x01
+        jp      z, out
+    after:
+        rlca
+        jp      nc, out
+    dead at end: A, F
+    dead at out: A, F
+```
+
 ## Labels
 
-Each side has its own labels, so both can use the same names. A jump to a
-label that a side does not define leaves the code, for an address of its
-own, the same on both sides. A call to such a label returns at once.
+A label is defined only within its side, so both sides can use the same
+names. A jump to a label that a side does not define leaves the code for an
+address outside both sides, the same address for the same label on both
+sides. A call to such a label returns at once.
 
 ## Results
 

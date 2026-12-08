@@ -105,7 +105,8 @@ write `IX == old(IX);` in `ensures` if it must.
 ## Memory
 
 Each pointer argument points to a buffer at a random address. Buffers may
-overlap, so a contract that does not allow overlap says so in `requires`.
+overlap, so a contract for a function that does not allow overlap rules it
+out in `requires`.
 
 `modifies` lists the memory a function may write through its pointers:
 
