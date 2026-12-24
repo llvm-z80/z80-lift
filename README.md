@@ -2,10 +2,7 @@
 
 Lifts Z80 and SM83 machine code to LLVM IR.
 
-This makes it possible to recompile Z80 binaries for machines such as x86,
-where they run 10 to 50 times faster than under z88dk-ticks. It is mainly
-used to validate the [llvm-z80](https://github.com/llvm-z80/llvm-z80) runtime
-library.
+z80-lift is a fast executor and prover for Z80 machine code. It is designed to formally verify [llvm-z80](https://github.com/llvm-z80/llvm-z80)'s runtime assembly and peephole rules.
 
 z80-lift turns each function into LLVM IR with an explicit model of the CPU.
 For the runtime, that IR is then
@@ -16,7 +13,7 @@ For the runtime, that IR is then
 
 ## Building
 
-Alive2 needs Z3 4.8.5 or later and re2c.
+Alive2 needs [Z3](https://github.com/z3prover/z3) 4.8.5 or later and [re2c](https://github.com/skvadrik/re2c).
 
 ```sh
 git submodule update --init
@@ -63,6 +60,30 @@ It also proves rewrite rules, such as a compiler's peepholes, written in a
 ```sh
 z80-test peepholes.rules
 ```
+
+## References and Inspirations
+
+### Software
+- Alive2: [AliveToolkit/alive2](https://github.com/AliveToolkit/alive2), also
+  available [online](https://alive2.llvm.org/ce/).
+- remill, for lifting machine code to LLVM IR:
+  [lifting-bits/remill](https://github.com/lifting-bits/remill).
+
+### Papers and articles
+1. Nuno P. Lopes, Juneyoung Lee, Chung-Kil Hur, Zhengyang Liu, and John
+   Regehr. 2021. Alive2: Bounded Translation Validation for LLVM. In
+   *Proceedings of the 42nd ACM SIGPLAN International Conference on
+   Programming Language Design and Implementation (PLDI '21)*. 65–79.
+   https://doi.org/10.1145/3453483.3454030
+2. Ryan Berger, Mitch Briles, Nader Boushehrinejad Moradi, Nicholas Coughlin,
+   Kait Lam, Nuno P. Lopes, Stefan Mada, Tanmay Tirpankar, and John Regehr.
+   2025. Translation Validation for LLVM's AArch64 Backend. *Proc. ACM
+   Program. Lang.* 9, OOPSLA2, Article 369 (October 2025), 26 pages.
+   https://doi.org/10.1145/3763147
+   ([preprint](https://users.cs.utah.edu/~regehr/papers/arm-tv.pdf))
+3. John Regehr. 2022. Formal-Methods-Based Bugfinding for LLVM's AArch64
+   Backend. Blog post, June 6, 2022.
+   https://blog.regehr.org/archives/2265
 
 ## License
 
