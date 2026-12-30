@@ -51,7 +51,7 @@ cl::opt<Cpu> CpuFlag("cpu", cl::desc("CPU of the assembly or rules"),
 cl::list<std::string>
     ContractPaths("contracts",
                   cl::desc("A file of contracts, or a directory whose *.asm "
-                           "files hold them"),
+                           "and *.S files hold them"),
                   cl::cat(Category));
 
 cl::opt<std::string> ClangPath("clang",
@@ -110,15 +110,15 @@ static std::string cName(StringRef Asm) {
   return Asm.starts_with("_") ? Asm.drop_front().str() : Asm.str();
 }
 
-/// The *.asm files of a directory, sorted, by their real paths.
+/// The *.asm and *.S files of a directory, sorted, by their real paths.
 static Expected<std::vector<std::string>> asmFiles(StringRef Dir) {
   std::vector<std::string> Files;
   std::error_code EC;
   for (sys::fs::directory_iterator It(Dir, EC), End; It != End && !EC;
        It.increment(EC)) {
     SmallString<128> Real;
-    if (sys::path::extension(It->path()) == ".asm" &&
-        !sys::fs::real_path(It->path(), Real))
+    StringRef Ext = sys::path::extension(It->path());
+    if ((Ext == ".asm" || Ext == ".S") && !sys::fs::real_path(It->path(), Real))
       Files.push_back(Real.str().str());
   }
   if (EC)

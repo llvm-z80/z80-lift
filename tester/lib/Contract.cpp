@@ -571,7 +571,7 @@ static Error parseFile(StringRef Path, Cpu C, std::vector<Contract> &Out) {
 
   // Assembly holds contracts in `;@` comments; any other file is all contract.
   StringRef Ext = sys::path::extension(Path);
-  bool InAsm = Ext == ".asm" || Ext == ".s";
+  bool InAsm = Ext == ".asm" || Ext == ".s" || Ext == ".S";
 
   size_t First = Out.size();
   std::vector<std::string> Includes;
@@ -816,7 +816,8 @@ z80tester::loadContracts(ArrayRef<std::string> Paths, Cpu C) {
     std::error_code EC;
     for (sys::fs::directory_iterator It(Path, EC), End; It != End && !EC;
          It.increment(EC))
-      if (sys::path::extension(It->path()) == ".asm")
+      if (StringRef Ext = sys::path::extension(It->path());
+          Ext == ".asm" || Ext == ".S")
         InDir.push_back(It->path());
     if (EC)
       return createStringError(EC, "%s: %s", Path.c_str(),

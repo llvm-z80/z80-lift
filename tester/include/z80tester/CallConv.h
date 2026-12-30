@@ -45,7 +45,7 @@ struct CallLayout {
 
 enum class CallConv {
   SDCCCall1, // __sdcccall(1), what C runtime calls use
-  Builtin,   // Z80_Builtin: register-only helpers like __z80_memcpy_builtin
+  Builtin,   // Z80_Builtin: register-only helpers like __reg_memcpy
 };
 
 llvm::Expected<CallLayout> layoutCall(z80core::Cpu C, CallConv CC,

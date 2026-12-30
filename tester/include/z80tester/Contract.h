@@ -124,8 +124,8 @@ struct Contract {
   std::string where() const;
 };
 
-/// Reads the contracts in the given files, and in every *.asm file of the
-/// given directories.
+/// Reads the contracts in the given files, and in every *.asm and *.S file of
+/// the given directories.
 llvm::Expected<std::vector<Contract>>
 loadContracts(llvm::ArrayRef<std::string> Paths, z80core::Cpu C);
 

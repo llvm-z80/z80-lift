@@ -19,7 +19,7 @@ ___udivmodhi4:
 
 ## Files
 
-In an assembly file (`.asm` or `.s`), a contract is a block of comment lines
+In an assembly file (`.asm`, `.s` or `.S`), a contract is a block of comment lines
 starting with `;@`, usually above the function. The first line without `;@`
 ends it. Other files contain the same lines without `;@`:
 
@@ -34,8 +34,8 @@ uint16_t __udivmodhi4(uint16_t a, uint16_t b)
         HL == a % b;
 ```
 
-`--contracts` adds such files, or directories whose `*.asm` files are read, and
-can be given more than once. A function can have only one contract.
+`--contracts` adds such files, or directories whose `*.asm` and `*.S` files are
+read, and can be given more than once. A function can have only one contract.
 
 ## Syntax
 
@@ -98,7 +98,7 @@ Once one value has a place, every parameter and the result need one. Only
 write `IX == old(IX);` in `ensures` if it must.
 
 ```asm
-;@ void __z80_memcpy_builtin(uint8_t *dst __reg(HL), const uint8_t *src __reg(DE), uint16_t n __reg(BC))
+;@ void __reg_memcpy(uint8_t *dst __reg(HL), const uint8_t *src __reg(DE), uint16_t n __reg(BC))
 ;@ float __addsf3_fast(float a __reg(HLDE), float b __stack(0)) __reg(HLDE) __pops(4)
 ```
 
