@@ -32,8 +32,9 @@ struct SymbolField {
 /// Objects assembled from source files, linked on demand like an archive.
 class AsmLibrary {
 public:
-  static llvm::Expected<AsmLibrary> assemble(z80core::Cpu C,
-                                             llvm::ArrayRef<std::string> Files);
+  static llvm::Expected<AsmLibrary>
+  assemble(z80core::Cpu C, llvm::ArrayRef<std::string> Files,
+           llvm::StringRef Clang, llvm::ArrayRef<std::string> Defines = {});
 
   AsmLibrary(AsmLibrary &&) noexcept;
   AsmLibrary &operator=(AsmLibrary &&) noexcept;

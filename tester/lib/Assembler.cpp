@@ -20,8 +20,11 @@
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Object/ELFObjectFile.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/FileUtilities.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Program.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/TargetSelect.h"
 
@@ -38,13 +41,47 @@ struct AsmLibrary::Object {
   std::unique_ptr<object::ObjectFile> Obj;
 };
 
-/// Assembles a file to an ELF object, as `llvm-mc -filetype=obj` does.
 static Expected<std::unique_ptr<MemoryBuffer>>
-assembleFile(const Target &T, const Triple &TT, StringRef Path) {
-  auto Buf = MemoryBuffer::getFile(Path);
+readSource(const Triple &TT, StringRef Path, StringRef Clang,
+           ArrayRef<std::string> Defines) {
+  SmallString<128> Out;
+  FileRemover RemoveOut;
+  StringRef Input = Path;
+  if (sys::path::extension(Path) == ".S") {
+    if (std::error_code EC =
+            sys::fs::createTemporaryFile("z80tester-source", "s", Out))
+      return createStringError(EC, "cannot create a temporary file");
+    RemoveOut.setFile(Out);
+    std::string TargetArg = "--target=" + TT.str();
+    // No -P: errors need the line markers to give the original file and line.
+    SmallVector<StringRef> Args = {Clang, TargetArg, "-E", Path, "-o", Out};
+    for (const std::string &D : Defines)
+      Args.append({"-D", D});
+    std::string ErrMsg;
+    int RC = sys::ExecuteAndWait(Clang, Args, std::nullopt, {}, 0, 0, &ErrMsg);
+    if (RC < 0)
+      return createStringError("cannot run %s: %s", Clang.str().c_str(),
+                               ErrMsg.c_str());
+    if (RC != 0)
+      return createStringError("%s: does not preprocess", Path.str().c_str());
+    Input = Out;
+  }
+  auto Buf = MemoryBuffer::getFile(Input, /*IsText=*/false,
+                                   /*RequiresNullTerminator=*/true,
+                                   /*IsVolatile=*/true);
   if (!Buf)
     return createStringError(Buf.getError(), "%s: %s", Path.str().c_str(),
                              Buf.getError().message().c_str());
+  return std::move(*Buf);
+}
+
+/// Assembles a file to an ELF object, as `llvm-mc -filetype=obj` does.
+static Expected<std::unique_ptr<MemoryBuffer>>
+assembleFile(const Target &T, const Triple &TT, StringRef Path, StringRef Clang,
+             ArrayRef<std::string> Defines) {
+  auto Buf = readSource(TT, Path, Clang, Defines);
+  if (!Buf)
+    return Buf.takeError();
   SourceMgr SrcMgr;
   SrcMgr.AddNewSourceBuffer(std::move(*Buf), SMLoc());
 
@@ -173,7 +210,9 @@ AsmLibrary::AsmLibrary(AsmLibrary &&) noexcept = default;
 AsmLibrary &AsmLibrary::operator=(AsmLibrary &&) noexcept = default;
 AsmLibrary::~AsmLibrary() = default;
 
-Expected<AsmLibrary> AsmLibrary::assemble(Cpu C, ArrayRef<std::string> Files) {
+Expected<AsmLibrary> AsmLibrary::assemble(Cpu C, ArrayRef<std::string> Files,
+                                          StringRef Clang,
+                                          ArrayRef<std::string> Defines) {
   static std::once_flag Once;
   std::call_once(Once, [] {
     LLVMInitializeZ80TargetInfo();
@@ -189,7 +228,7 @@ Expected<AsmLibrary> AsmLibrary::assemble(Cpu C, ArrayRef<std::string> Files) {
   AsmLibrary L;
   L.C = C;
   for (const std::string &F : Files) {
-    auto Buf = assembleFile(*T, TT, F);
+    auto Buf = assembleFile(*T, TT, F, Clang, Defines);
     if (!Buf)
       return Buf.takeError();
     auto Obj = object::ObjectFile::createObjectFile((*Buf)->getMemBufferRef());

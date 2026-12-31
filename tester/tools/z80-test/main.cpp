@@ -55,8 +55,13 @@ cl::list<std::string>
                   cl::cat(Category));
 
 cl::opt<std::string> ClangPath("clang",
-                               cl::desc("clang to compile the contracts with"),
+                               cl::desc("clang to compile the contracts and "
+                                        "preprocess *.S files with"),
                                cl::init(Z80TESTER_CLANG), cl::cat(Category));
+
+cl::list<std::string> Defines("D", cl::Prefix, cl::value_desc("macro[=value]"),
+                              cl::desc("Define a macro for *.S files"),
+                              cl::cat(Category));
 
 cl::opt<unsigned> Threads("threads",
                           cl::desc("Worker threads (default: all cores)"),
@@ -188,7 +193,7 @@ static int runCheck() {
   std::vector<std::string> Files = check(asmFiles(DirPath));
   if (!Dir && !is_contained(Files, Input))
     Files.push_back(Input.str().str());
-  AsmLibrary Lib = check(AsmLibrary::assemble(C, Files));
+  AsmLibrary Lib = check(AsmLibrary::assemble(C, Files, ClangPath, Defines));
   std::vector<std::string> Published; // global symbols to have contracts
   for (const std::string &F :
        Dir ? Files : std::vector<std::string>{Input.str().str()})
@@ -198,6 +203,8 @@ static int runCheck() {
 
   std::vector<std::string> Sources = {Input.str().str()};
   append_range(Sources, ContractPaths);
+  // Read from the original files, as preprocessing loses the indentation that
+  // contracts need.
   std::vector<Contract> All = check(loadContracts(Sources, C));
   std::vector<Contract> Contracts =
       selectContracts([&](StringRef Name) { return Lib.defines(Name); }, All);
@@ -540,7 +547,8 @@ static Expected<Image> assembleCase(RuleInstance &I, bool &Assembles) {
     raw_fd_ostream OS(FD, /*shouldClose=*/true);
     OS << instanceSource(I);
   }
-  Expected<AsmLibrary> Lib = AsmLibrary::assemble(I.C, {Tmp.str().str()});
+  Expected<AsmLibrary> Lib =
+      AsmLibrary::assemble(I.C, {Tmp.str().str()}, ClangPath);
   if (!Lib)
     return Lib.takeError();
   Assembles = true;
